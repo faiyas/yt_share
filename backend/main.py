@@ -27,7 +27,7 @@ async def lifespan(app):
     yield
     stop.set()
 app=FastAPI(title='Media Downloader',lifespan=lifespan)
-app.add_middleware(CORSMiddleware,allow_origins=[o.strip().rstrip('/') for o in os.getenv('FRONTEND_ORIGINS','http://localhost:5173').split(',') if o.strip()],allow_methods=['GET','POST'],allow_headers=['Content-Type','X-Access-Code'])
+app.add_middleware(CORSMiddleware,allow_origins=[o.strip().rstrip('/') for o in os.getenv('FRONTEND_ORIGINS','http://localhost:5173,https://yt-share-nine.vercel.app').split(',') if o.strip()],allow_methods=['GET','POST'],allow_headers=['Content-Type','X-Access-Code'])
 class Request(BaseModel):
     url:str
     format:str='mp4'
