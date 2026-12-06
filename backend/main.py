@@ -1,8 +1,8 @@
-import os, re, time, uuid, shutil, threading, secrets
+import os, re, time, uuid, shutil, threading
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, HTTPException, Header
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -12,7 +12,7 @@ load_dotenv()
 ROOT=Path(os.getenv('DOWNLOAD_DIR','downloads')).resolve(); ROOT.mkdir(exist_ok=True,parents=True)
 LIMIT=int(os.getenv('MAX_MB','200'))*1024*1024
 TTL=int(os.getenv('TTL_SECONDS','1800')); MAX_DURATION=int(os.getenv('MAX_DURATION','1800'))
-KEY=os.getenv('ACCESS_CODE',''); jobs={}; lock=threading.RLock(); pool=ThreadPoolExecutor(max_workers=1); stop=threading.Event()
+jobs={}; lock=threading.RLock(); pool=ThreadPoolExecutor(max_workers=1); stop=threading.Event()
 def cleanup():
     while not stop.wait(30):
         with lock:
@@ -27,16 +27,13 @@ async def lifespan(app):
     yield
     stop.set()
 app=FastAPI(title='Media Downloader',lifespan=lifespan)
-app.add_middleware(CORSMiddleware,allow_origins=[o.strip().rstrip('/') for o in os.getenv('FRONTEND_ORIGINS','http://localhost:5173,https://yt-share-nine.vercel.app').split(',') if o.strip()],allow_methods=['GET','POST'],allow_headers=['Content-Type','X-Access-Code'])
+app.add_middleware(CORSMiddleware,allow_origins=[o.strip().rstrip('/') for o in os.getenv('FRONTEND_ORIGINS','http://localhost:5173,https://yt-share-nine.vercel.app').split(',') if o.strip()],allow_methods=['GET','POST'],allow_headers=['Content-Type'])
 class Request(BaseModel):
     url:str
     format:str='mp4'
     quality:int=720
     authorized:bool=False
 
-def auth(code):
-    if not KEY: raise HTTPException(503,'Configure ACCESS_CODE on the backend first.')
-    if not secrets.compare_digest(code or '',KEY): raise HTTPException(401,'Incorrect access code.')
 def canonical(url):
     from urllib.parse import urlparse,parse_qs
     p=urlparse(url.strip()); host=p.hostname or ''; vid=''
@@ -79,10 +76,10 @@ def run(k,url,fmt,q):
         shutil.rmtree(folder,ignore_errors=True); update(k,state='error',message=str(e)[:400])
 @app.get('/')
 @app.get('/health')
-def health(): return {'status':'ok','ffmpeg':bool(shutil.which('ffmpeg')),'node':bool(shutil.which('node')),'configured':bool(KEY)}
+def health(): return {'status':'ok','ffmpeg':bool(shutil.which('ffmpeg')),'node':bool(shutil.which('node'))}
 @app.post('/api/jobs')
-def create(r:Request,x_access_code:str=Header(default='')):
-    auth(x_access_code); url=canonical(r.url)
+def create(r:Request):
+    url=canonical(r.url)
     if not r.authorized: raise HTTPException(400,'Confirm permission to download.')
     if r.format not in ('mp3','mp4') or r.quality not in ({128,192,256,320} if r.format=='mp3' else {360,480,720,1080}): raise HTTPException(400,'Invalid format or quality.')
     with lock:
@@ -90,8 +87,7 @@ def create(r:Request,x_access_code:str=Header(default='')):
         k=uuid.uuid4().hex; jobs[k]={'state':'queued','progress':0,'message':'Queued','format':r.format,'updated':time.time()}; pool.submit(run,k,url,r.format,r.quality)
     return {'id':k}
 @app.get('/api/jobs/{k}')
-def status(k:str,x_access_code:str=Header(default='')):
-    auth(x_access_code)
+def status(k:str):
     with lock:
         if k not in jobs: raise HTTPException(404,'Job expired or not found.')
         return dict(jobs[k])
