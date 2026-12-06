@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -e
+cd "$(dirname "$0")"
+exec .venv/bin/uvicorn main:app --host 0.0.0.0 --port "${PORT:-8001}" --workers 1
