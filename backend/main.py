@@ -10,6 +10,9 @@ from dotenv import load_dotenv
 import yt_dlp
 load_dotenv()
 ROOT=Path(os.getenv('DOWNLOAD_DIR','downloads')).resolve(); ROOT.mkdir(exist_ok=True,parents=True)
+BASE=Path(__file__).resolve().parent
+_c=os.getenv('COOKIES_FILE','').strip()
+COOKIES=(Path(_c) if os.path.isabs(_c) else BASE/_c) if _c else BASE/'cookies.txt'
 LIMIT=int(os.getenv('MAX_MB','200'))*1024*1024
 TTL=int(os.getenv('TTL_SECONDS','1800')); MAX_DURATION=int(os.getenv('MAX_DURATION','1800'))
 jobs={}; lock=threading.RLock(); pool=ThreadPoolExecutor(max_workers=1); stop=threading.Event()
@@ -45,7 +48,10 @@ def canonical(url):
     if not re.fullmatch(r'[A-Za-z0-9_-]{11}',vid): raise HTTPException(400,'Only individual YouTube video links are supported.')
     return 'https://www.youtube.com/watch?v='+vid
 
-def opts(): return {'quiet':True,'no_warnings':True,'noplaylist':True,'socket_timeout':20,'retries':2,'fragment_retries':2,'js_runtimes':{'node':{}}}
+def opts():
+    o={'quiet':True,'no_warnings':True,'noplaylist':True,'socket_timeout':20,'retries':2,'fragment_retries':2,'js_runtimes':{'node':{}}}
+    if COOKIES.is_file(): o['cookiefile']=str(COOKIES)
+    return o
 def update(k,**kw):
     with lock: jobs[k].update(kw,updated=time.time())
 def run(k,url,fmt,q):
@@ -76,7 +82,7 @@ def run(k,url,fmt,q):
         shutil.rmtree(folder,ignore_errors=True); update(k,state='error',message=str(e)[:400])
 @app.get('/')
 @app.get('/health')
-def health(): return {'status':'ok','ffmpeg':bool(shutil.which('ffmpeg')),'node':bool(shutil.which('node'))}
+def health(): return {'status':'ok','ffmpeg':bool(shutil.which('ffmpeg')),'node':bool(shutil.which('node')),'cookies':COOKIES.is_file()}
 @app.post('/api/jobs')
 def create(r:Request):
     url=canonical(r.url)
